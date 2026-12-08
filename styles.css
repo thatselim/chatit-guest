@@ -102,3 +102,14 @@ button.danger { background: #c0392b; }
   border-radius: 6px;
   font-size: 13px;
 }
+.preview { margin-top: 16px; }
+.preview video {
+  width: 100%;
+  border-radius: 10px;
+  background: #000;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  display: block;
+  transform: scaleX(-1);
+}
+.preview button { margin-top: 10px; }

@@ -63,6 +63,8 @@ const joinCard = $("joinCard"), callView = $("callView");
 const codeInput = $("codeInput"), nameInput = $("nameInput"), joinBtn = $("joinBtn");
 const joinError = $("joinError"), callError = $("callError");
 const roomTitleEl = $("roomTitle"), roomCodeEl = $("roomCode"), callStatusEl = $("callStatus");
+const meetingNameEl = $("meetingName"), meetingTitleEl = $("meetingTitle");
+const previewVideo = $("previewVideo"), previewBtn = $("previewBtn"), previewStatus = $("previewStatus");
 const remoteGrid = $("remoteGrid"), localVideo = $("localVideo"), selfLabel = $("selfLabel");
 const muteBtn = $("muteBtn"), camBtn = $("camBtn"), leaveBtn = $("leaveBtn"), peerNote = $("peerNote");
 
@@ -75,6 +77,7 @@ let myName = "Guest";
 let roomId = null;
 let roomCode = null;
 let localStream = null;
+let previewReady = false;
 let micOn = true;
 let camOn = true;
 let joined = false;
@@ -312,6 +315,57 @@ function updatePeerNote() {
     : n + (n === 1 ? " other person" : " other people") + " in the meeting.";
 }
 
+async function ensureSignedIn() {
+  if (!myUid) {
+    const cred = await signInAnonymously(auth);
+    myUid = cred.user.uid;
+  }
+}
+
+// Before joining: show the meeting name for this code, so the guest
+// knows what they are joining. Called when a link is opened and when
+// the code in the box changes.
+async function previewRoom(code) {
+  const clean = (code || "").trim();
+  if (!clean) { meetingNameEl.hidden = true; return; }
+  try {
+    await ensureSignedIn();
+    const snap = await getDoc(doc(db, "conferences", normalizeCode(clean)));
+    if (!snap.exists()) throw new Error("Room not found. Check the code and try again.");
+    const room = snap.data();
+    if (room.status !== "ACTIVE") throw new Error("This room has ended. Ask the host to start a new call.");
+    if (room.isPublic !== true) throw new Error("This room is invite-only. Ask the host to make it public, or open it in the ChatIt app with an account.");
+    meetingTitleEl.textContent = room.title || "ChatIt meeting";
+    meetingNameEl.hidden = false;
+    showError(joinError, "");
+  } catch (err) {
+    meetingNameEl.hidden = true;
+    showError(joinError, err && err.message ? err.message : String(err));
+  }
+}
+
+// Camera & mic first: the guest taps this, the browser asks for
+// permission, and they see themselves before joining.
+async function enablePreview() {
+  previewBtn.disabled = true;
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: true,
+    });
+    previewVideo.srcObject = localStream;
+    previewVideo.hidden = false;
+    previewReady = true;
+    previewStatus.textContent = "Camera & mic are on — you can see yourself. Tap Join meeting when you're ready.";
+    previewBtn.textContent = "Camera & mic on";
+  } catch (e) {
+    previewStatus.textContent = e && e.name === "NotAllowedError"
+      ? "Camera or mic was blocked. Allow camera and mic for this site, then tap again."
+      : "Couldn't start your camera or mic. Check the browser permissions and tap again.";
+    previewBtn.disabled = false;
+  }
+}
+
 async function joinMeeting() {
   showError(joinError, "");
   const code = codeInput.value.trim();
@@ -344,18 +398,21 @@ async function joinMeeting() {
       });
     }
 
-    // Camera + mic first: getUserMedia needs a secure context and user permission.
-    try {
-      localStream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: true,
-      });
-    } catch (e) {
-      throw new Error(
-        e && e.name === "NotAllowedError"
-          ? "Camera or mic was blocked. Allow camera and mic for this site, then try again."
-          : "Couldn't start your camera or mic (" + (e && e.name ? e.name : "unknown error") + "). Check the browser permissions and try again."
-      );
+    // Camera + mic: reuse the preview stream if the guest already
+    // turned it on above, otherwise ask for permission now.
+    if (!localStream) {
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: true,
+        });
+      } catch (e) {
+        throw new Error(
+          e && e.name === "NotAllowedError"
+            ? "Camera or mic was blocked. Allow camera and mic for this site, then try again."
+            : "Couldn't start your camera or mic (" + (e && e.name ? e.name : "unknown error") + "). Check the browser permissions and try again."
+        );
+      }
     }
     localVideo.srcObject = localStream;
 
@@ -402,7 +459,9 @@ async function joinMeeting() {
 }
 
 async function cleanupAfterFailedJoin() {
-  if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
+  // Keep the preview stream running so the guest can retry without
+  // allowing camera/mic again; only stop a stream started inside join.
+  if (localStream && !previewReady) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
   joined = false;
 }
 
@@ -420,6 +479,12 @@ async function leaveMeeting(message) {
   processedSignalIds.clear();
   iceRestarts.clear();
   if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
+  previewReady = false;
+  previewVideo.srcObject = null;
+  previewVideo.hidden = true;
+  previewBtn.disabled = false;
+  previewBtn.textContent = "Turn on camera & mic";
+  previewStatus.textContent = "Tap to allow camera and mic, so you can see yourself before joining.";
   joined = false;
   callView.hidden = true;
   joinCard.hidden = false;
@@ -439,6 +504,8 @@ function setCam(on) {
 
 joinBtn.addEventListener("click", joinMeeting);
 codeInput.addEventListener("keydown", (e) => { if (e.key === "Enter") joinMeeting(); });
+codeInput.addEventListener("change", () => { previewRoom(codeInput.value); });
+previewBtn.addEventListener("click", enablePreview);
 muteBtn.addEventListener("click", () => setMic(!micOn));
 camBtn.addEventListener("click", () => setCam(!camOn));
 leaveBtn.addEventListener("click", () => leaveMeeting(""));
@@ -448,9 +515,16 @@ window.addEventListener("beforeunload", () => {
   }
 });
 
-// Open with a code from the link: ?code=CHAT-123456 — join straight away.
-const urlCode = new URLSearchParams(location.search).get("code");
+// Open with a code from the link — show the meeting name first, ask
+// for the name and for camera/mic, then the guest taps Join. Accepted forms:
+//   https://thatselim.github.io/chatit-guest/CHAT-123456  (path, as shared by the app)
+//   ?code=CHAT-123456
+//   ?room=CHAT-123456  (old links)
+const urlParams = new URLSearchParams(location.search);
+const pathCode = decodeURIComponent(location.pathname.replace(/^\/+|\/+$/g, "").split("/").pop() || "");
+const urlCode = urlParams.get("code") || urlParams.get("room") ||
+  (/^CHAT-\d{4,6}$/i.test(pathCode) ? pathCode : "");
 if (urlCode) {
   codeInput.value = urlCode.trim();
-  joinMeeting();
+  previewRoom(urlCode);
 }
