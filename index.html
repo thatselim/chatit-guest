@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChatIt — Join meeting as guest</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="wrap">
+    <h1>ChatIt meeting</h1>
+    <p class="sub">Join as a guest — no account, no app install, just this link.</p>
+
+    <section id="joinCard" class="card">
+      <label for="codeInput">Meeting code</label>
+      <input id="codeInput" type="text" placeholder="CHAT-123456" autocomplete="off"
+             autocapitalize="characters" spellcheck="false">
+      <label for="nameInput">Your name <span class="optional">(optional)</span></label>
+      <input id="nameInput" type="text" placeholder="Guest" autocomplete="off" maxlength="40">
+      <button id="joinBtn" type="button">Join meeting</button>
+      <p id="joinError" class="error" role="alert" hidden></p>
+      <p class="note">Guests get video and voice only. Chat, notes and
+        whiteboard stay inside the app — guests can't see or use them.</p>
+    </section>
+
+    <section id="callView" class="card" hidden>
+      <div class="roomline">
+        <div>
+          <strong id="roomTitle">Meeting</strong>
+          <span id="roomCode" class="code"></span>
+        </div>
+        <span id="callStatus" class="status">Connecting…</span>
+      </div>
+
+      <div id="remoteGrid" class="grid"></div>
+
+      <div class="self">
+        <video id="localVideo" autoplay playsinline muted></video>
+        <span id="selfLabel">You</span>
+      </div>
+
+      <div class="controls">
+        <button id="muteBtn" type="button">Mute</button>
+        <button id="camBtn" type="button">Camera off</button>
+        <button id="leaveBtn" type="button" class="danger">Leave</button>
+      </div>
+      <p id="callError" class="error" role="alert" hidden></p>
+      <p id="peerNote" class="note"></p>
+    </section>
+
+    <p class="foot">Camera and mic need a secure (https) link. If the room has
+      ended, the code is wrong, or the meeting is invite-only, you'll see
+      it here instead of joining.</p>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
